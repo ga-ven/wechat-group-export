@@ -53,6 +53,7 @@ def main() -> int:
         "--exclude-module", "PySide6.Qt3DCore",
         "--exclude-module", "PySide6.QtMultimedia",
         "--add-data", f"wx_group_export.py{os_path_sep()}.",
+        "--add-data", f"jiajiao91_api.py{os_path_sep()}.",
         "--add-data", f"app.ico{os_path_sep()}.",
         "gui_app.py",
     ]

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 import wx_group_export as core
+import jiajiao91_api as api91
 
 APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 SOURCE_DIR = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -413,6 +414,18 @@ def run_preview(emit: Callable[[int, str], None], payload: dict) -> list[dict]:
     return collect_rows(emit, payload, for_preview=True)
 
 
+def run_upload_read(emit: Callable[[int, str], None], payload: dict) -> list[dict]:
+    """读取勾选群+日期的消息，供上传预览（不提交）。"""
+    p = dict(payload)
+    p["filters"] = {"tutor_mode": "only", "only_text": True, "exclude_system": True}  # 仅家教单文本
+    return collect_rows(emit, p, for_preview=True)
+
+
+def run_upload(emit: Callable[[int, str], None], orders: list[str]) -> dict:
+    """后台批量录入（直接发布）。"""
+    return api91.submit_all(orders, emit)
+
+
 class Worker(QThread):
     progress = Signal(int, str)
     ok = Signal(object)
@@ -476,6 +489,132 @@ class PreviewDialog(QDialog):
         clipboard = QApplication.clipboard()
         if clipboard:
             clipboard.setText(item.text())
+
+
+# ---------------------------------------------------------------------------
+# 家教91 设置 / 上传预览
+# ---------------------------------------------------------------------------
+class JSettingDialog(QDialog):
+    def __init__(self, palette: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("家教91 接口设置")
+        self.resize(520, 220)
+        self.setStyleSheet(build_qss(palette))
+        lay = QVBoxLayout(self)
+        cfg = api91.load_config()
+        row = QHBoxLayout()
+        row.addWidget(QLabel("接口地址："))
+        self.base_edit = QLineEdit(cfg["base_url"])
+        row.addWidget(self.base_edit, 1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("密钥："))
+        self.key_edit = QLineEdit(cfg["api_key"])
+        self.key_edit.setEchoMode(QLineEdit.Password)
+        row.addWidget(self.key_edit, 1)
+        lay.addLayout(row)
+        hint = QLabel("密钥只保存在本机 %LOCALAPPDATA%\\wx-group-export\\jiajiao91.json，不会进仓库。")
+        hint.setObjectName("hint")
+        lay.addWidget(hint)
+        row = QHBoxLayout()
+        btn_test = QPushButton("测试连接")
+        btn_test.clicked.connect(self.test)
+        btn_save = QPushButton("保存")
+        btn_save.clicked.connect(self.save)
+        btn_close = QPushButton("关闭")
+        btn_close.clicked.connect(self.close)
+        row.addWidget(btn_test)
+        row.addWidget(btn_save)
+        row.addWidget(btn_close)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.status = QLabel("")
+        self.status.setObjectName("hint")
+        lay.addWidget(self.status)
+
+    def save(self):
+        api91.save_config(self.base_edit.text().strip() or api91.DEFAULT_BASE, self.key_edit.text().strip())
+        self.status.setText("已保存到本地配置文件。")
+
+    def test(self):
+        self.save()
+        try:
+            r = api91.check_connection()
+            self.status.setText(f"连接成功，系统当前有 {r['total']} 条有效渠道订单。")
+        except Exception as e:
+            self.status.setText(f"连接失败：{e}")
+
+
+class UploadDialog(QDialog):
+    """预览并勾选要上传的家教单原文；确认后批量录入（直接发布）。"""
+
+    def __init__(self, rows: list[dict], palette: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("上传到家教91 · 选择订单原文")
+        self.resize(1100, 760)
+        self.setStyleSheet(build_qss(palette))
+        lay = QVBoxLayout(self)
+        tip = QLabel("勾选要录入的订单原文（可直接双击单元格修改）。提交后订单会**直接发布**，无预览审核。")
+        tip.setObjectName("hint")
+        lay.addWidget(tip)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(5)
+        self.table.setHorizontalHeaderLabels(["选", "群聊", "时间", "发送者", "订单原文（可编辑）"])
+        self.table.verticalHeader().setVisible(False)
+        lay.addWidget(self.table, 1)
+
+        # 只放文本类且非系统消息；联系方式本地预提示
+        self.candidates = [r for r in rows if r.get("kind") == "文本" and r.get("text")]
+        self.table.setRowCount(len(self.candidates))
+        for i, r in enumerate(self.candidates):
+            chk = QTableWidgetItem()
+            chk.setFlags(chk.flags() | Qt.ItemIsUserCheckable)
+            chk.setCheckState(Qt.Checked)
+            self.table.setItem(i, 0, chk)
+            for c, v in enumerate((r.get("group", ""), r.get("time_str", ""), r.get("sender", "")), 1):
+                it = QTableWidgetItem(str(v))
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(i, c, it)
+            text_item = QTableWidgetItem(r["text"])
+            if api91.has_contact(r["text"]):
+                text_item.setToolTip("疑似含联系方式，系统可能拒绝该条")
+            self.table.setItem(i, 4, text_item)
+        header = self.table.horizontalHeader()
+        for c, w in enumerate((40, 150, 150, 130, 620)):
+            header.resizeSection(c, w)
+        header.setStretchLastSection(True)
+
+        row = QHBoxLayout()
+        btn_all = QPushButton("全选")
+        btn_all.clicked.connect(lambda: self.toggle_all(True))
+        btn_none = QPushButton("全不选")
+        btn_none.clicked.connect(lambda: self.toggle_all(False))
+        row.addWidget(btn_all)
+        row.addWidget(btn_none)
+        row.addStretch(1)
+        btn_cancel = QPushButton("取消")
+        btn_cancel.clicked.connect(self.reject)
+        row.addWidget(btn_cancel)
+        self.btn_ok = QPushButton("确认上传")
+        self.btn_ok.setObjectName("primary")
+        self.btn_ok.clicked.connect(self.accept)
+        row.addWidget(self.btn_ok)
+        lay.addLayout(row)
+
+    def toggle_all(self, on: bool):
+        for i in range(self.table.rowCount()):
+            self.table.item(i, 0).setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def selected_orders(self) -> list[str]:
+        out = []
+        for i in range(self.table.rowCount()):
+            if self.table.item(i, 0).checkState() == Qt.Checked:
+                it = self.table.item(i, 4)
+                text = it.text().strip() if it else ""
+                if text:
+                    out.append(text)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +697,9 @@ class MainWindow(QMainWindow):
         self.btn_theme.setObjectName("chip")
         self.btn_theme.clicked.connect(self.toggle_theme)
         head.addWidget(self.btn_theme)
+        btn_setting = QPushButton("家教91设置")
+        btn_setting.clicked.connect(self.open_setting)
+        head.addWidget(btn_setting)
         outer.addLayout(head)
 
         scroll = QScrollArea()
@@ -712,6 +854,10 @@ class MainWindow(QMainWindow):
         self.btn_export.setEnabled(False)
         self.btn_export.clicked.connect(self.start_export)
         footer.addWidget(self.btn_export)
+        self.btn_upload = QPushButton("上传到家教91")
+        self.btn_upload.setEnabled(False)
+        self.btn_upload.clicked.connect(self.start_upload)
+        footer.addWidget(self.btn_upload)
         btn_dir = QPushButton("打开输出目录")
         btn_dir.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(APP_DIR))))
         footer.addWidget(btn_dir)
@@ -732,10 +878,12 @@ class MainWindow(QMainWindow):
         ok = self.can_act()
         self.btn_preview.setEnabled(ok)
         self.btn_export.setEnabled(ok)
+        self.btn_upload.setEnabled(ok and bool(api91.load_config()["api_key"]))
 
     def busy(self, on: bool, msg: str = ""):
         self.btn_preview.setEnabled(not on and self.can_act())
         self.btn_export.setEnabled(not on and self.can_act())
+        self.btn_upload.setEnabled(not on and self.can_act() and bool(api91.load_config()["api_key"]))
         for w in (self.btn_all, self.btn_none, self.account_list, self.btn_theme):
             w.setEnabled(not on)
         if msg:
@@ -949,6 +1097,69 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is b_open:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(APP_DIR)))
+
+    # ---------- 家教91 上传 ----------
+    def open_setting(self):
+        dlg = JSettingDialog(PALETTES[self.theme], self)
+        dlg.exec()
+        self.refresh_actions()
+
+    def start_upload(self):
+        payload = self.build_payload()
+        if not payload:
+            return
+        self.busy(True, "正在读取家教单用于上传预览…")
+        self.progress.setValue(10)
+        self.worker = Worker(run_upload_read, payload)
+        self.worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.status.setText(m)))
+        self.worker.ok.connect(self.on_upload_read)
+        self.worker.fail.connect(self.on_failed)
+        self.worker.start()
+
+    def on_upload_read(self, rows: list[dict]):
+        self.worker = None
+        self.busy(False, f"已读取 {len(rows)} 条家教单")
+        self.progress.setValue(100)
+        if not rows:
+            QMessageBox.information(self, "提示", "所选范围没有识别到家教单。")
+            return
+        dlg = UploadDialog(rows, PALETTES[self.theme], self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        orders = dlg.selected_orders()
+        if not orders:
+            return
+        ans = QMessageBox.question(
+            self, "确认上传",
+            f"将向家教91系统提交 {len(orders)} 条订单原文。\n\n"
+            "订单会直接发布，没有预览或审核环节；重复单会自动跳过。\n"
+            "确认继续？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if ans != QMessageBox.Yes:
+            return
+        self.busy(True, "正在上传到家教91…")
+        self.progress.setValue(10)
+        self.worker = Worker(run_upload, orders)
+        self.worker.progress.connect(lambda p, m: (self.progress.setValue(p), self.status.setText(m)))
+        self.worker.ok.connect(self.on_uploaded)
+        self.worker.fail.connect(self.on_failed)
+        self.worker.start()
+
+    def on_uploaded(self, stats: dict):
+        self.worker = None
+        self.busy(False, "上传完成")
+        self.progress.setValue(100)
+        fails = [d for d in stats["details"] if d["status"] == "failed"]
+        msg = (f"新增 {stats['created']} 条 · 重复跳过 {stats['duplicate']} 条 · 失败 {stats['failed']} 条")
+        if fails:
+            lines = []
+            for d in fails[:8]:
+                miss = ("，缺：" + "、".join(d["missing"])) if d["missing"] else ""
+                lines.append(f"#{d['index']} {d['error']}{miss}\n  {d['text'][:80]}")
+            msg += "\n\n失败明细（前 8 条）：\n" + "\n".join(lines)
+        self.status.setText(msg)
+        QMessageBox.information(self, "上传完成", msg)
 
     def on_failed(self, msg: str):
         self.worker = None
