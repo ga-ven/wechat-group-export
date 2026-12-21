@@ -12,11 +12,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-# CI 上 PyInstaller 处理 --name 不稳定（会落成 default.exe），统一用英文名打包，
-# 再由 workflow 重命名为中文名。本机直接用中文名。
+# CI 上 PyInstaller 处理中文 --name 不稳定（会落成 default.exe），统一用英文名打包，
+# 打包完成后再重命名为「英文名_中文名_版本号.exe」的完整分发名。
 IN_CI = bool(__import__("os").environ.get("GITHUB_ACTIONS"))
-NAME = "wechat-export" if IN_CI else "微信聊天记录导出"
+BUILD_NAME = "wechat-export" if IN_CI else "微信聊天记录导出"
 ICON = ROOT / "app.ico"
+
+
+def release_name() -> str:
+    """分发包完整名：英文名_中文名_版本号.exe"""
+    version = __import__("os").environ.get("RELEASE_VERSION", "").strip() or "v0.0.0"
+    return f"WeChatExport_微信聊天记录导出_{version}.exe"
 
 
 def main() -> int:
@@ -35,12 +41,12 @@ def main() -> int:
         return 1
     # 清理旧产物（只删 dist 里的 exe 与 build 目录，避免触发删除保护）
     dist = ROOT / "dist"
-    old_exe = dist / f"{NAME}.exe"
+    old_exe = dist / f"{BUILD_NAME}.exe"
     if old_exe.exists():
-        old_exe.rename(dist / f"{NAME}.old.exe")
+        old_exe.rename(dist / f"{BUILD_NAME}.old.exe")
     cmd = [
         py, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--name", NAME,
+        "--name", BUILD_NAME,
         "--icon", str(ICON),
         "--exclude-module", "PySide6.QtWebEngineCore",
         "--exclude-module", "PySide6.QtWebEngineWidgets",
@@ -62,13 +68,17 @@ def main() -> int:
         print(f"[x] PyInstaller 失败，退出码 {r.returncode}")
         return r.returncode
     # 删掉 .old.exe
-    old = dist / f"{NAME}.old.exe"
+    old = dist / f"{BUILD_NAME}.old.exe"
     if old.exists():
         try:
             old.unlink()
         except OSError:
             pass
-    out = dist / f"{NAME}.exe"
+    built = dist / f"{BUILD_NAME}.exe"
+    # CI 上重命名为完整分发名；本机保留简洁中文名
+    out = dist / release_name() if IN_CI else built
+    if IN_CI and built.exists() and built != out:
+        built.rename(out)
     print(f"[OK] {out}  ({out.stat().st_size / 1024 / 1024:.1f} MB)")
     return 0
 
