@@ -38,21 +38,9 @@ jobs:
         run: if (Test-Path build.log) { Get-Content build.log -Tail 120 }
 
       - name: Normalize exe name
-        shell: pwsh
         env:
           PYTHONUTF8: "1"
-        run: |
-          # PyInstaller 在 CI 上中文 --name 可能落成 default.exe，统一改回中文名
-          python -X utf8 -c @'
-          from pathlib import Path
-          d = Path("dist")
-          target = d / "微信聊天记录导出.exe"
-          for p in list(d.glob("*.exe")):
-              if p != target and not p.name.endswith(".old.exe"):
-                  p.rename(target)
-          assert target.exists(), "exe not found after normalize"
-          print("exe:", target, round(target.stat().st_size/1024/1024,1), "MB")
-          '@
+        run: python -X utf8 rename_exe.py
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -60,6 +48,17 @@ jobs:
           name: 微信聊天记录导出-windows-x64
           path: dist/微信聊天记录导出.exe
           if-no-files-found: error
+
+      - name: Remove stale assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag --json assets --jq '.assets[].name' 2>$null |
+            Where-Object { $_ -ne '微信聊天记录导出.exe' } |
+            ForEach-Object { gh release delete-asset $tag $_ --yes }
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
