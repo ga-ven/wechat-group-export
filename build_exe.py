@@ -20,9 +20,9 @@ ICON = ROOT / "app.ico"
 
 
 def release_name() -> str:
-    """分发包完整名：英文名_中文名_版本号.exe"""
+    """分发包名（GitHub 资产名不支持中文，用纯英文）：WeChatExport_WechatGroupExport_v1.0.8.exe"""
     version = __import__("os").environ.get("RELEASE_VERSION", "").strip() or "v0.0.0"
-    return f"WeChatExport_微信聊天记录导出_{version}.exe"
+    return f"WeChatExport_WechatGroupExport_{version}.exe"
 
 
 def main() -> int:
