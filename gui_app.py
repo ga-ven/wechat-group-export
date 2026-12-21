@@ -84,6 +84,7 @@ QLabel#h2 {{ font: 11px 'Microsoft YaHei'; color: {p['muted']}; }}
 QLabel#sec {{ font: 700 13px 'Microsoft YaHei'; color: {p['text']}; }}
 QLabel#hint {{ font: 11px 'Microsoft YaHei'; color: {p['muted']}; }}
 QLabel#result {{ font: 11px 'Microsoft YaHei'; color: {p['accent']}; }}
+QLabel {{ color: {p['text']}; font: 12px 'Microsoft YaHei'; }}
 QFrame#card {{ background: {p['card']}; border: 1px solid {p['border']}; border-radius: 14px; }}
 QPushButton {{ font: 12px 'Microsoft YaHei'; color: {p['text']}; background: {p['accent_soft']};
               border: 1px solid {p['border']}; border-radius: 9px; padding: 6px 14px; }}
@@ -607,29 +608,39 @@ class MainWindow(QMainWindow):
 
         # ③ 日期
         c3, l3 = card("③ 选择日期", "默认今天；快捷项可多选，自定义区间含起止当天")
+        # 两行的标签统一宽度，保证内容左边缘对齐
+        LABEL_W = 78
         # 第一行：快捷 chip（可多选，选中高亮）
         row = QHBoxLayout()
-        row.addWidget(QLabel("快捷："))
+        lb = QLabel("快捷：")
+        lb.setFixedWidth(LABEL_W)
+        row.addWidget(lb)
         self.quick_buttons: dict[str, QPushButton] = {}
         for key, text in (("today", "今天"), ("yesterday", "昨天"), ("d3", "近3天"), ("d7", "近7天")):
             b = QPushButton(text)
             b.setObjectName("chip")
             b.setCheckable(True)
+            b.setFixedWidth(64)
             b.clicked.connect(self.refresh_actions)
             self.quick_buttons[key] = b
             row.addWidget(b)
         row.addStretch(1)
         l3.addLayout(row)
-        # 第二行：自定义时间区间
+        # 第二行：自定义时间区间（与第一行从同一 x 开始）
         row = QHBoxLayout()
-        row.addWidget(QLabel("自定义区间："))
+        lb = QLabel("自定义区间：")
+        lb.setFixedWidth(LABEL_W)
+        row.addWidget(lb)
         self.date_edit = QDateEdit()
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
         self.date_edit.setDate(QDate.currentDate())
         self.date_edit.setFixedWidth(120)
         row.addWidget(self.date_edit)
-        row.addWidget(QLabel("～"))
+        sep = QLabel("～")
+        sep.setAlignment(Qt.AlignCenter)
+        sep.setFixedWidth(16)
+        row.addWidget(sep)
         self.range_end = QDateEdit()
         self.range_end.setCalendarPopup(True)
         self.range_end.setDisplayFormat("yyyy-MM-dd")
@@ -643,7 +654,7 @@ class MainWindow(QMainWindow):
         l3.addLayout(row)
         # 已添加的区间（小 chip，可删除）
         self.range_area = QHBoxLayout()
-        self.range_area.setContentsMargins(0, 0, 0, 0)
+        self.range_area.setContentsMargins(LABEL_W, 0, 0, 0)  # 与上面两行内容对齐
         l3.addLayout(self.range_area)
         self.selected_ranges: list[dict] = []
         lay.addWidget(c3)
