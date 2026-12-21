@@ -121,6 +121,20 @@ QHeaderView::section {{ background: {p['accent_soft']}; color: {p['text']}; font
                         border: 1px solid {p['border']}; padding: 5px; }}
 QMenu {{ background: {p['card']}; color: {p['text']}; }}
 QMessageBox {{ background: {p['card']}; color: {p['text']}; }}
+QCalendarWidget {{ background: {p['card']}; }}
+QCalendarWidget QWidget {{ background: {p['card']}; color: {p['text']}; }}
+QCalendarWidget QToolButton {{ color: {p['accent']}; background: {p['accent_soft']};
+                               border: 1px solid {p['border']}; border-radius: 6px;
+                               min-width: 26px; padding: 3px 6px; }}
+QCalendarWidget QToolButton:hover {{ background: {p['selected']}; }}
+QCalendarWidget QMenu {{ background: {p['card']}; color: {p['text']}; }}
+QCalendarWidget QSpinBox {{ background: {p['input']}; color: {p['text']};
+                            border: 1px solid {p['border']}; border-radius: 6px; }}
+QCalendarWidget QAbstractItemView:enabled {{
+    color: {p['text']}; background: {p['card']};
+    selection-background-color: {p['accent']}; selection-color: {p['primary_fg']};
+}}
+QCalendarWidget QTableView {{ alternate-background-color: {p['alt']}; }}
 """
 
 
@@ -592,15 +606,23 @@ class MainWindow(QMainWindow):
         lay.addWidget(c2)
 
         # ③ 日期
-        c3, l3 = card("③ 选择日期", "默认今天；可多选（单日 + 自定义区间），区间含起止当天")
+        c3, l3 = card("③ 选择日期", "默认今天；快捷项可多选，自定义区间含起止当天")
+        # 第一行：快捷 chip（可多选，选中高亮）
         row = QHBoxLayout()
-        for text in ("今天", "昨天", "近3天", "近7天", "全清"):
+        row.addWidget(QLabel("快捷："))
+        self.quick_buttons: dict[str, QPushButton] = {}
+        for key, text in (("today", "今天"), ("yesterday", "昨天"), ("d3", "近3天"), ("d7", "近7天")):
             b = QPushButton(text)
-            b.clicked.connect(lambda _=False, t=text: self.quick_dates(t))
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(self.refresh_actions)
+            self.quick_buttons[key] = b
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(QLabel("｜"))
-        # 单日 / 区间合并：起止相同=添加单日，不同=添加区间
+        l3.addLayout(row)
+        # 第二行：自定义时间区间
+        row = QHBoxLayout()
+        row.addWidget(QLabel("自定义区间："))
         self.date_edit = QDateEdit()
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
@@ -614,15 +636,16 @@ class MainWindow(QMainWindow):
         self.range_end.setDate(QDate.currentDate())
         self.range_end.setFixedWidth(120)
         row.addWidget(self.range_end)
-        b_add = QPushButton("添加")
-        b_add.clicked.connect(self.add_date_or_range)
+        b_add = QPushButton("添加区间")
+        b_add.clicked.connect(self.add_range)
         row.addWidget(b_add)
+        row.addStretch(1)
         l3.addLayout(row)
-        self.date_list = QListWidget()
-        self.date_list.setSelectionMode(QAbstractItemView.NoSelection)
-        self.date_list.setFixedHeight(150)
-        self.date_list.itemChanged.connect(self.on_date_toggle)
-        l3.addWidget(self.date_list)
+        # 已添加的区间（小 chip，可删除）
+        self.range_area = QHBoxLayout()
+        self.range_area.setContentsMargins(0, 0, 0, 0)
+        l3.addLayout(self.range_area)
+        self.selected_ranges: list[dict] = []
         lay.addWidget(c3)
 
         # ④ 过滤
@@ -686,7 +709,7 @@ class MainWindow(QMainWindow):
         self.result_label.setObjectName("result")
         self.result_label.setWordWrap(True)
         outer.addWidget(self.result_label)
-        self.init_dates()
+        self.quick_buttons["today"].setChecked(True)  # 默认今天
 
     # ---------- 状态 ----------
     def can_act(self) -> bool:
@@ -708,18 +731,22 @@ class MainWindow(QMainWindow):
             self.status.setText(msg)
 
     def checked_dates(self) -> list[str]:
-        """勾选的单日（YYYY-MM-DD 字符串）。"""
-        return [self.date_list.item(i).data(Qt.UserRole)
-                for i in range(self.date_list.count())
-                if self.date_list.item(i).checkState() == Qt.Checked
-                and self.date_list.item(i).data(Qt.UserRole + 1) is None]
+        """快捷 chip 展开成具体日期（含今天/昨天/近3天/近7天，去重）。"""
+        today = datetime.now().date()
+        days: set[str] = set()
+        if self.quick_buttons["today"].isChecked():
+            days.add(today.isoformat())
+        if self.quick_buttons["yesterday"].isChecked():
+            days.add((today - timedelta(days=1)).isoformat())
+        if self.quick_buttons["d3"].isChecked():
+            days.update((today - timedelta(days=i)).isoformat() for i in range(3))
+        if self.quick_buttons["d7"].isChecked():
+            days.update((today - timedelta(days=i)).isoformat() for i in range(7))
+        return sorted(days)
 
     def checked_ranges(self) -> list[dict]:
-        """勾选的自定义区间（{"start","end"}）。"""
-        return [self.date_list.item(i).data(Qt.UserRole + 1)
-                for i in range(self.date_list.count())
-                if self.date_list.item(i).checkState() == Qt.Checked
-                and self.date_list.item(i).data(Qt.UserRole + 1) is not None]
+        """已添加的自定义区间。"""
+        return list(self.selected_ranges)
 
     def current_account(self) -> str:
         items = self.account_list.selectedItems()
@@ -806,74 +833,37 @@ class MainWindow(QMainWindow):
         for i in range(self.group_list.count()):
             self.group_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
 
-    def quick_dates(self, which: str):
-        today = datetime.now().date()
-        if which == "全清":
-            for i in range(self.date_list.count()):
-                self.date_list.item(i).setCheckState(Qt.Unchecked)
-        else:
-            days = {"今天": 1, "昨天": 2, "近3天": 3, "近7天": 7}[which]
-            targets = {(today - timedelta(days=i)).isoformat() for i in range(days)}
-            for i in range(self.date_list.count()):
-                it = self.date_list.item(i)
-                # 快捷按钮只操作单日项，自定义区间保持原状
-                if it.data(Qt.UserRole + 1) is None:
-                    it.setCheckState(Qt.Checked if it.data(Qt.UserRole) in targets else Qt.Unchecked)
-        self.refresh_actions()
-
-    def init_dates(self, check_today: bool = True):
-        today = datetime.now().date()
-        dates = [(today - timedelta(days=i)).isoformat() for i in range(14)]
-        checked = set(self.checked_dates())
-        if check_today:
-            checked.add(today.isoformat())
-        self.date_list.clear()
-        for d in dates:
-            it = QListWidgetItem(d + ("　（今天）" if d == today.isoformat() else ""))
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if d in checked else Qt.Unchecked)
-            it.setData(Qt.UserRole, d)
-            self.date_list.addItem(it)
-        self.refresh_actions()
-
-    def on_date_toggle(self, item):
-        self.refresh_actions()
-
-    def add_date_or_range(self):
-        """起止相同 → 单日；不同 → 区间（含起止当天）。"""
+    def add_range(self):
+        """添加自定义区间（含起止当天），显示为可删除的小 chip。"""
         s = self.date_edit.date().toString("yyyy-MM-dd")
         e = self.range_end.date().toString("yyyy-MM-dd")
         if e < s:
             QMessageBox.warning(self, "提示", "结束日期不能早于开始日期。")
             return
-        if s == e:
-            # 单日：已存在则勾选，不重复加
-            for i in range(self.date_list.count()):
-                it = self.date_list.item(i)
-                if it.data(Qt.UserRole + 1) is None and it.data(Qt.UserRole) == s:
-                    it.setCheckState(Qt.Checked)
-                    self.refresh_actions()
-                    return
-            it = QListWidgetItem(s + ("　（今天）" if s == datetime.now().strftime("%Y-%m-%d") else ""))
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked)
-            it.setData(Qt.UserRole, s)
-            self.date_list.insertItem(0, it)
-        else:
-            rg = {"start": s, "end": e}
-            for i in range(self.date_list.count()):
-                it = self.date_list.item(i)
-                if it.data(Qt.UserRole + 1) == rg:
-                    it.setCheckState(Qt.Checked)
-                    self.refresh_actions()
-                    return
-            it = QListWidgetItem(f"区间 {s} ～ {e}")
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked)
-            it.setData(Qt.UserRole, f"区间 {s} ～ {e}")
-            it.setData(Qt.UserRole + 1, rg)
-            self.date_list.insertItem(0, it)
+        rg = {"start": s, "end": e}
+        if rg not in self.selected_ranges:
+            self.selected_ranges.append(rg)
+        self.render_ranges()
         self.refresh_actions()
+
+    def remove_range(self, rg: dict):
+        self.selected_ranges = [r for r in self.selected_ranges if r != rg]
+        self.render_ranges()
+        self.refresh_actions()
+
+    def render_ranges(self):
+        while self.range_area.count():
+            item = self.range_area.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+        for rg in self.selected_ranges:
+            label = QPushButton(f"区间 {rg['start']} ～ {rg['end']}  ×")
+            label.setObjectName("chip")
+            label.setToolTip("点击移除该区间")
+            label.clicked.connect(lambda _=False, r=rg: self.remove_range(r))
+            self.range_area.addWidget(label)
+        self.range_area.addStretch(1)
 
     def build_payload(self) -> dict | None:
         groups = [g for g in self.groups if g["username"] in self.checked_groups]
