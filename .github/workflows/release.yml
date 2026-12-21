@@ -41,10 +41,18 @@ jobs:
         shell: pwsh
         run: if (Test-Path build.log) { Get-Content build.log -Tail 120 }
 
+      - name: List dist before normalize
+        shell: pwsh
+        run: Get-ChildItem -Path dist -Filter *.exe | Select-Object Name, Length | Format-Table -AutoSize | Out-String
+
       - name: Normalize exe name
         env:
           PYTHONUTF8: "1"
         run: python -X utf8 rename_exe.py
+
+      - name: List dist after normalize
+        shell: pwsh
+        run: Get-ChildItem -Path dist -Filter *.exe | Select-Object Name, Length | Format-Table -AutoSize | Out-String
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

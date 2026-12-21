@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-# CI 上 PyInstaller 处理中文 --name 不稳定（会落成 default.exe），统一用英文名打包，
+# CI 上 PyInstaller 处理 --name 不稳定（会落成 default.exe），统一用英文名打包，
 # 再由 workflow 重命名为中文名。本机直接用中文名。
 IN_CI = bool(__import__("os").environ.get("GITHUB_ACTIONS"))
 NAME = "wechat-export" if IN_CI else "微信聊天记录导出"
