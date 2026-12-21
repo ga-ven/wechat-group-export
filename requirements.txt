@@ -1,0 +1,5 @@
+pycryptodome>=3.19
+zstandard>=0.21
+openpyxl>=3.1
+psutil>=5.9
+PySide6>=6.6  # 仅图形界面源码 gui_app.py 需要；exe 版不需要
