@@ -37,23 +37,35 @@ jobs:
         shell: pwsh
         run: if (Test-Path build.log) { Get-Content build.log -Tail 120 }
 
-      - name: Verify exe
+      - name: Normalize exe name
+        shell: pwsh
         env:
           PYTHONUTF8: "1"
         run: |
-          python -X utf8 -c "from pathlib import Path; p=Path('dist/微信聊天记录导出.exe'); assert p.exists(), 'exe not found'; print('exe size:', round(p.stat().st_size/1024/1024,1), 'MB')"
+          # PyInstaller 在 CI 上中文 --name 可能落成 default.exe，统一改回中文名
+          python -X utf8 -c @'
+          from pathlib import Path
+          d = Path("dist")
+          target = d / "微信聊天记录导出.exe"
+          for p in list(d.glob("*.exe")):
+              if p != target and not p.name.endswith(".old.exe"):
+                  p.rename(target)
+          assert target.exists(), "exe not found after normalize"
+          print("exe:", target, round(target.stat().st_size/1024/1024,1), "MB")
+          '@
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: 微信聊天记录导出-windows-x64
-          path: dist/*.exe
+          path: dist/微信聊天记录导出.exe
           if-no-files-found: error
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          files: dist/微信聊天记录导出.exe
           generate_release_notes: true
           draft: false
+          overwrite_files: true
