@@ -1,0 +1,45 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Build exe
+        run: python build_exe.py
+
+      - name: Verify exe
+        run: |
+          python -c "from pathlib import Path; p=Path('dist/微信聊天记录导出.exe'); assert p.exists(), 'exe not found'; print('exe size:', round(p.stat().st_size/1024/1024,1), 'MB')"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 微信聊天记录导出-windows-x64
+          path: dist/*.exe
+          if-no-files-found: error
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
+          draft: false
