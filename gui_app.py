@@ -599,45 +599,30 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _=False, t=text: self.quick_dates(t))
             row.addWidget(b)
         row.addStretch(1)
+        row.addWidget(QLabel("｜"))
+        # 单日 / 区间合并：起止相同=添加单日，不同=添加区间
+        self.date_edit = QDateEdit()
+        self.date_edit.setCalendarPopup(True)
+        self.date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.date_edit.setDate(QDate.currentDate())
+        self.date_edit.setFixedWidth(120)
+        row.addWidget(self.date_edit)
+        row.addWidget(QLabel("～"))
+        self.range_end = QDateEdit()
+        self.range_end.setCalendarPopup(True)
+        self.range_end.setDisplayFormat("yyyy-MM-dd")
+        self.range_end.setDate(QDate.currentDate())
+        self.range_end.setFixedWidth(120)
+        row.addWidget(self.range_end)
+        b_add = QPushButton("添加")
+        b_add.clicked.connect(self.add_date_or_range)
+        row.addWidget(b_add)
         l3.addLayout(row)
         self.date_list = QListWidget()
         self.date_list.setSelectionMode(QAbstractItemView.NoSelection)
         self.date_list.setFixedHeight(150)
         self.date_list.itemChanged.connect(self.on_date_toggle)
         l3.addWidget(self.date_list)
-        row = QHBoxLayout()
-        self.date_edit = QDateEdit()
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("yyyy-MM-dd")
-        self.date_edit.setDate(QDate.currentDate())
-        self.date_edit.setFixedWidth(130)
-        b_add = QPushButton("添加单日")
-        b_add.clicked.connect(self.add_date)
-        row.addWidget(self.date_edit)
-        row.addWidget(b_add)
-        row.addStretch(1)
-        l3.addLayout(row)
-        # 自定义时间区间
-        row = QHBoxLayout()
-        row.addWidget(QLabel("自定义区间："))
-        self.range_start = QDateEdit()
-        self.range_start.setCalendarPopup(True)
-        self.range_start.setDisplayFormat("yyyy-MM-dd")
-        self.range_start.setDate(QDate.currentDate().addDays(-6))
-        self.range_start.setFixedWidth(125)
-        row.addWidget(self.range_start)
-        row.addWidget(QLabel("～"))
-        self.range_end = QDateEdit()
-        self.range_end.setCalendarPopup(True)
-        self.range_end.setDisplayFormat("yyyy-MM-dd")
-        self.range_end.setDate(QDate.currentDate())
-        self.range_end.setFixedWidth(125)
-        row.addWidget(self.range_end)
-        b_add_range = QPushButton("添加区间")
-        b_add_range.clicked.connect(self.add_range)
-        row.addWidget(b_add_range)
-        row.addStretch(1)
-        l3.addLayout(row)
         lay.addWidget(c3)
 
         # ④ 过滤
@@ -854,39 +839,40 @@ class MainWindow(QMainWindow):
     def on_date_toggle(self, item):
         self.refresh_actions()
 
-    def add_date(self):
-        d = self.date_edit.date().toString("yyyy-MM-dd")
-        existing = {self.date_list.item(i).data(Qt.UserRole) for i in range(self.date_list.count())
-                    if self.date_list.item(i).data(Qt.UserRole + 1) is None}
-        if d in existing:
-            return  # 已存在，不重复加
-        it = QListWidgetItem(d + ("　（今天）" if d == datetime.now().strftime("%Y-%m-%d") else ""))
-        it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-        it.setCheckState(Qt.Checked)
-        it.setData(Qt.UserRole, d)
-        self.date_list.insertItem(0, it)
-        self.refresh_actions()
-
-    def add_range(self):
-        s = self.range_start.date().toString("yyyy-MM-dd")
+    def add_date_or_range(self):
+        """起止相同 → 单日；不同 → 区间（含起止当天）。"""
+        s = self.date_edit.date().toString("yyyy-MM-dd")
         e = self.range_end.date().toString("yyyy-MM-dd")
         if e < s:
-            QMessageBox.warning(self, "提示", "区间结束日期不能早于开始日期。")
+            QMessageBox.warning(self, "提示", "结束日期不能早于开始日期。")
             return
-        rg = {"start": s, "end": e}
-        # 去重
-        for i in range(self.date_list.count()):
-            old = self.date_list.item(i).data(Qt.UserRole + 1)
-            if old == rg:
-                self.date_list.item(i).setCheckState(Qt.Checked)
-                return
-        label = f"区间 {s} ～ {e}"
-        it = QListWidgetItem(label)
-        it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-        it.setCheckState(Qt.Checked)
-        it.setData(Qt.UserRole, label)          # 显示用值
-        it.setData(Qt.UserRole + 1, rg)         # 区间数据
-        self.date_list.insertItem(0, it)
+        if s == e:
+            # 单日：已存在则勾选，不重复加
+            for i in range(self.date_list.count()):
+                it = self.date_list.item(i)
+                if it.data(Qt.UserRole + 1) is None and it.data(Qt.UserRole) == s:
+                    it.setCheckState(Qt.Checked)
+                    self.refresh_actions()
+                    return
+            it = QListWidgetItem(s + ("　（今天）" if s == datetime.now().strftime("%Y-%m-%d") else ""))
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked)
+            it.setData(Qt.UserRole, s)
+            self.date_list.insertItem(0, it)
+        else:
+            rg = {"start": s, "end": e}
+            for i in range(self.date_list.count()):
+                it = self.date_list.item(i)
+                if it.data(Qt.UserRole + 1) == rg:
+                    it.setCheckState(Qt.Checked)
+                    self.refresh_actions()
+                    return
+            it = QListWidgetItem(f"区间 {s} ～ {e}")
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked)
+            it.setData(Qt.UserRole, f"区间 {s} ～ {e}")
+            it.setData(Qt.UserRole + 1, rg)
+            self.date_list.insertItem(0, it)
         self.refresh_actions()
 
     def build_payload(self) -> dict | None:
