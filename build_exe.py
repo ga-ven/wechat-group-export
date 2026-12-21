@@ -48,7 +48,13 @@ def main() -> int:
         "gui_app.py",
     ]
     print("[*] " + " ".join(cmd))
-    r = subprocess.run(cmd, cwd=ROOT)
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, check=False)
+    except Exception as e:
+        import traceback
+        print(f"[x] PyInstaller 启动失败：{e}")
+        traceback.print_exc()
+        return 1
     if r.returncode != 0:
         print(f"[x] PyInstaller 失败，退出码 {r.returncode}")
         return r.returncode

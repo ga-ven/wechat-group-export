@@ -23,11 +23,25 @@ jobs:
         run: python -m pip install -r requirements-build.txt
 
       - name: Build exe
-        run: python build_exe.py
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
+        run: |
+          $env:PYTHONIOENCODING = "utf-8"
+          python -X utf8 build_exe.py 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { Get-Content build.log -Tail 80; exit $LASTEXITCODE }
+
+      - name: Print build log on failure
+        if: failure()
+        shell: pwsh
+        run: if (Test-Path build.log) { Get-Content build.log -Tail 120 }
 
       - name: Verify exe
+        env:
+          PYTHONUTF8: "1"
         run: |
-          python -c "from pathlib import Path; p=Path('dist/微信聊天记录导出.exe'); assert p.exists(), 'exe not found'; print('exe size:', round(p.stat().st_size/1024/1024,1), 'MB')"
+          python -X utf8 -c "from pathlib import Path; p=Path('dist/微信聊天记录导出.exe'); assert p.exists(), 'exe not found'; print('exe size:', round(p.stat().st_size/1024/1024,1), 'MB')"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
