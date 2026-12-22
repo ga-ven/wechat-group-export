@@ -498,7 +498,7 @@ class JSettingDialog(QDialog):
     def __init__(self, palette: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle("家教91 接口设置")
-        self.resize(520, 220)
+        self.resize(600, 220)
         self.setStyleSheet(build_qss(palette))
         lay = QVBoxLayout(self)
         cfg = api91.load_config()
@@ -513,7 +513,7 @@ class JSettingDialog(QDialog):
         self.key_edit.setEchoMode(QLineEdit.Password)
         row.addWidget(self.key_edit, 1)
         lay.addLayout(row)
-        hint = QLabel("密钥只保存在本机 %LOCALAPPDATA%\\wx-group-export\\jiajiao91.json，不会进仓库。")
+        hint = QLabel("录入一次即自动保存到本机，下次打开自动回填；只存本机 %LOCALAPPDATA%\\wx-group-export\\jiajiao91.json，不进仓库。")
         hint.setObjectName("hint")
         lay.addWidget(hint)
         row = QHBoxLayout()
@@ -535,6 +535,18 @@ class JSettingDialog(QDialog):
     def save(self):
         api91.save_config(self.base_edit.text().strip() or api91.DEFAULT_BASE, self.key_edit.text().strip())
         self.status.setText("已保存到本地配置文件。")
+
+    def closeEvent(self, event):
+        """关闭时自动保存（录入一次即永久保存，不必点保存按钮）。"""
+        try:
+            cfg = api91.load_config()
+            new_base = self.base_edit.text().strip() or api91.DEFAULT_BASE
+            new_key = self.key_edit.text().strip()
+            if new_base != cfg["base_url"] or new_key != cfg["api_key"]:
+                api91.save_config(new_base, new_key)
+        except Exception:
+            pass
+        super().closeEvent(event)
 
     def test(self):
         self.save()
