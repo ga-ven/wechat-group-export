@@ -36,10 +36,17 @@ jobs:
           python -X utf8 build_exe.py 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { Get-Content build.log -Tail 80; exit $LASTEXITCODE }
 
+      - name: Prepare release asset name
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python -X utf8 prepare_asset.py
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WeChatExport_微信聊天记录导出-windows-x64
+          name: 微信聊天记录导出_WeChatExport-windows-x64
           path: dist/*.exe
           if-no-files-found: error
 
@@ -47,7 +54,15 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          files: dist/WeChatExport_WechatGroupExport-*.exe
           generate_release_notes: true
           draft: false
           overwrite_files: true
+
+      - name: Set Chinese asset label
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python -X utf8 set_asset_label.py

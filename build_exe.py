@@ -20,7 +20,13 @@ ICON = ROOT / "app.ico"
 
 
 def release_name() -> str:
-    """分发包名（GitHub 资产名不支持中文，用纯英文）：WeChatExport_WechatGroupExport_v1.0.8.exe"""
+    """分发包名（中英文 + 版本号）：微信聊天记录导出_WeChatExport_v1.1.1.exe"""
+    version = __import__("os").environ.get("RELEASE_VERSION", "").strip() or "v0.0.0"
+    return f"微信聊天记录导出_WeChatExport_{version}.exe"
+
+
+def release_name_ascii() -> str:
+    """GitHub 资产名（平台不支持中文，用纯英文）：WeChatExport_WechatGroupExport_v1.1.1.exe"""
     version = __import__("os").environ.get("RELEASE_VERSION", "").strip() or "v0.0.0"
     return f"WeChatExport_WechatGroupExport_{version}.exe"
 
@@ -76,7 +82,7 @@ def main() -> int:
         except OSError:
             pass
     built = dist / f"{BUILD_NAME}.exe"
-    # CI 上重命名为完整分发名；本机保留简洁中文名
+    # CI 上重命名为中英混合分发名；本机保留简洁中文名
     out = dist / release_name() if IN_CI else built
     if IN_CI and built.exists() and built != out:
         built.rename(out)

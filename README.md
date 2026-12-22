@@ -31,7 +31,7 @@ exe 约 70 MB，首次启动需几秒解压；首次扫描微信密钥约 10～3
 - 命令行自检：`微信聊天记录导出.exe --selftest`（能生成 Excel 即正常）
 - 从源码重新打包：双击 `build.bat`（依赖 PySide6 + PyInstaller；脚本里指向本机含这些库的 Python 环境，其他电脑需改成自己的 `python`）
 
-> **仓库里不含 exe**（`dist/` 已 gitignore）：请到 [Releases](https://github.com/ga-ven/wechat-group-export/releases) 下载最新的 `WeChatExport_WechatGroupExport_vX.Y.Z.exe`（英文名 + 项目英文名 + 版本号，约 51 MB；GitHub 资产名不支持中文，故用纯英文），双击即可使用。也可按上面 `build_exe.py` 自行打包。仓库不含任何导出的聊天记录（`output/` 已 gitignore）。
+> **仓库里不含 exe**（`dist/` 已 gitignore）：请到 [Releases](https://github.com/ga-ven/wechat-group-export/releases) 下载最新的 `微信聊天记录导出_WeChatExport_vX.Y.Z.exe`（中文名 + 英文名 + 版本号，约 51 MB）。GitHub 资产下载名不支持中文，所以下载文件的实际名字是 `WeChatExport_WechatGroupExport_vX.Y.Z.exe`，但页面上会显示中英混合的显示名；下载后按需改名即可。也可按上面 `build_exe.py` 自行打包。仓库不含任何导出的聊天记录（`output/` 已 gitignore）。
 
 ## 命令行版（快速上手）
 
